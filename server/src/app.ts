@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { Pool } from './db/pool.js';
 import type { SseHub } from './events/sseHub.js';
 import { eventsRouter } from './routes/events.js';
+import { recordsRouter } from './routes/records.js';
 import { uploadsRouter } from './routes/uploads.js';
 import type { UploadService } from './services/uploadService.js';
 
@@ -35,6 +36,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.use('/api/events', eventsRouter(deps.hub));
   app.use('/api/uploads', uploadsRouter(deps.pool, deps.uploads));
+  app.use('/api/records', recordsRouter(deps.pool));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });
