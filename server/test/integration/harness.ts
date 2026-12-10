@@ -3,6 +3,7 @@ import { createApp } from '../../src/app.js';
 import { createPool, type Pool } from '../../src/db/pool.js';
 import { SseHub } from '../../src/events/sseHub.js';
 import { ConflictService } from '../../src/services/conflictService.js';
+import { RecordService } from '../../src/services/recordService.js';
 import { UploadService } from '../../src/services/uploadService.js';
 import { TEST_DATABASE_URL } from './env.js';
 
@@ -33,8 +34,9 @@ export function createHarness(batchSize?: number) {
   const hub = new RecordingHub();
   const uploads = new UploadService(pool, hub, batchSize);
   const conflicts = new ConflictService(pool, hub);
-  const app = createApp({ pool, hub, uploads, conflicts });
-  return { pool, hub, uploads, conflicts, app };
+  const records = new RecordService(pool, hub, conflicts);
+  const app = createApp({ pool, hub, uploads, conflicts, records });
+  return { pool, hub, uploads, conflicts, records, app };
 }
 
 export async function resetDb(pool: Pool): Promise<void> {

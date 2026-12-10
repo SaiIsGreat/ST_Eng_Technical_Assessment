@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import type { Pool } from '../db/pool.js';
 import { asExactId, escapeLike, parseListQuery } from '../services/recordQuery.js';
+import { RECORD_VIEW_SQL, type RecordService } from '../services/recordService.js';
+import { validateRecord } from '../services/validator.js';
+import { clientIdFrom } from './clientId.js';
 
 // Must match the records_search_trgm index expression exactly for the index
 // to be used (migrations/001_init.sql).
-const SEARCH_EXPR = `(name || ' ' || email || ' ' || body)`;
+const SEARCH_EXPR = `(r.name || ' ' || r.email || ' ' || r.body)`;
+const ID_RE = /^\d{1,10}$/;
 
-export function recordsRouter(pool: Pool): Router {
+export function recordsRouter(pool: Pool, records: RecordService): Router {
   const router = Router();
 
   /**
@@ -32,7 +36,7 @@ export function recordsRouter(pool: Pool): Router {
       const exact = asExactId(q);
       if (exact !== null) {
         params.push(exact);
-        where = `(${where} OR id = $2 OR post_id = $2)`;
+        where = `(${where} OR r.id = $2 OR r.post_id = $2)`;
       }
     }
 
@@ -44,19 +48,8 @@ export function recordsRouter(pool: Pool): Router {
     // Two queries rather than count(*) OVER (): the window version returns no
     // total at all when the page is past the end.
     const [items, total] = await Promise.all([
-      pool.query(
-        `SELECT r.id, r.post_id AS "postId", r.name, r.email, r.body, r.version,
-                r.updated_at AS "updatedAt", r.updated_by AS "updatedBy",
-                EXISTS (SELECT 1 FROM conflicts c
-                        WHERE c.record_id = r.id AND c.status = 'pending')
-                  AS "hasPendingConflict"
-         FROM records r
-         WHERE ${where}
-         ORDER BY r.id
-         LIMIT ${limit} OFFSET ${offset}`,
-        params,
-      ),
-      pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM records WHERE ${where}`, countParams),
+      pool.query(`${RECORD_VIEW_SQL} WHERE ${where} ORDER BY r.id LIMIT ${limit} OFFSET ${offset}`, params),
+      pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM records r WHERE ${where}`, countParams),
     ]);
 
     const totalCount = total.rows[0]!.n;
@@ -67,6 +60,74 @@ export function recordsRouter(pool: Pool): Router {
       pageSize,
       totalPages: Math.ceil(totalCount / pageSize),
     });
+  });
+
+  router.get('/:id', async (req, res) => {
+    const record = ID_RE.test(req.params.id) ? await records.get(Number(req.params.id)) : null;
+    if (!record) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    res.json(record);
+  });
+
+  /**
+   * PATCH /api/records/:id {postId, name, email, body, version}
+   *   200 {result: 'saved' | 'unchanged', record}
+   *   400 invalid fields (same rules as CSV rows), or a missing version
+   *   404 no such record
+   *   409 stale {current}: someone changed it after this user loaded it
+   * `id` can't be changed: it's the identity uploads match on.
+   */
+  router.patch('/:id', async (req, res) => {
+    if (!ID_RE.test(req.params.id)) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    const id = Number(req.params.id);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+
+    if (body.id !== undefined && Number(body.id) !== id) {
+      res.status(400).json({
+        error: 'id_immutable',
+        message: 'id cannot be changed; it is the identifier uploads match on',
+      });
+      return;
+    }
+    const version = body.version;
+    if (!(typeof version === 'number' && Number.isInteger(version) && version >= 1)) {
+      res.status(400).json({
+        error: 'bad_version',
+        message: 'version (the version you loaded) is required',
+      });
+      return;
+    }
+    const validation = validateRecord({ ...body, id });
+    if (!validation.ok) {
+      res.status(400).json({
+        error: 'invalid_fields',
+        message: 'Some fields are invalid',
+        errors: validation.errors,
+      });
+      return;
+    }
+
+    const { postId, name, email, body: text } = validation.value;
+    const outcome = await records.edit(id, { postId, name, email, body: text }, version, clientIdFrom(req));
+    switch (outcome.result) {
+      case 'not_found':
+        res.status(404).json({ error: 'Not found' });
+        return;
+      case 'stale':
+        res.status(409).json({
+          error: 'stale',
+          message: 'Someone else changed this record after you loaded it',
+          current: outcome.current,
+        });
+        return;
+      default:
+        res.json(outcome);
+    }
   });
 
   return router;

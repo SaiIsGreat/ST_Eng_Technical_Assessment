@@ -6,6 +6,7 @@ import { eventsRouter } from './routes/events.js';
 import { recordsRouter } from './routes/records.js';
 import { uploadsRouter } from './routes/uploads.js';
 import type { ConflictService } from './services/conflictService.js';
+import type { RecordService } from './services/recordService.js';
 import type { UploadService } from './services/uploadService.js';
 
 export interface AppDeps {
@@ -13,6 +14,7 @@ export interface AppDeps {
   hub: SseHub;
   uploads: UploadService;
   conflicts: ConflictService;
+  records: RecordService;
   /** Resolves if the database is reachable. Defaults to SELECT 1. */
   checkDb?: () => Promise<void>;
 }
@@ -41,7 +43,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/uploads', uploadsRouter(deps.pool, deps.uploads));
   app.use('/api/uploads', resolveAllRouter(deps.conflicts));
   app.use('/api/conflicts', conflictsRouter(deps.conflicts));
-  app.use('/api/records', recordsRouter(deps.pool));
+  app.use('/api/records', recordsRouter(deps.pool, deps.records));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Not found' });

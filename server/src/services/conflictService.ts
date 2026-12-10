@@ -223,6 +223,9 @@ export class ConflictService {
     try {
       await client.query('BEGIN');
       const record = await lockRecord(client, recordId);
+      // conflicts.record_id references records(id) and records are never
+      // deleted, so this would mean a broken database.
+      if (!record) throw new Error(`Record ${recordId} for conflict ${id} not found`);
       const pending = await lockPendingConflicts(client, recordId);
       const conflict = pending.find((c) => c.id === id);
       const done = (result: ResolveResult, recordChanged = false, siblings = NO_SIBLINGS) => ({
@@ -286,14 +289,16 @@ export class ConflictService {
 // Exported so inline edits (PATCH /api/records/:id) follow the same rules.
 
 /** Locks a record for the rest of the transaction. Null if it doesn't exist. */
-export async function lockRecord(client: PoolClient, recordId: number): Promise<LockedRecord> {
+export async function lockRecord(
+  client: PoolClient,
+  recordId: number,
+): Promise<LockedRecord | null> {
   const { rows } = await client.query<LockedRecord>(
     `SELECT post_id AS "postId", name, email, body, version
      FROM records WHERE id = $1 FOR UPDATE`,
     [recordId],
   );
-  if (!rows[0]) throw new Error(`Record ${recordId} not found`);
-  return rows[0];
+  return rows[0] ?? null;
 }
 
 /** Call after lockRecord, to keep the record-then-conflicts lock order. */

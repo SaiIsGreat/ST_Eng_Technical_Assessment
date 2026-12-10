@@ -169,7 +169,9 @@ SELECT * FROM records WHERE id = ANY($ids) ORDER BY id FOR UPDATE;
    - 1 row → `200` with the new record; broadcast `records:changed`; re-check pending conflicts on that `id` (rule 5).
    - 0 rows, record exists → `409 {current}`: someone changed it since this user started editing.
    - Record doesn't exist → `404`.
-   - Fields identical to current → `200`, no version bump, no broadcast (a no-op save isn't a change).
+   - Fields identical to current → `200 {result: "unchanged"}`, no version bump, no broadcast (a no-op save isn't a change). This is checked *before* the version, so a stale save that happens to match what's stored succeeds: there is nothing to overwrite.
+
+   In practice this runs as: lock the record (`FOR UPDATE`), compare, update, then lock and re-check its pending conflicts, all in one transaction and in the same lock order as conflict resolution (§5 rule 3).
 4. **On 409**, the row stays in edit mode and shows a mini diff of *your edit* vs *their saved version*, with:
    - **Overwrite with mine:** re-send with the new `version` (a deliberate choice, made with their change visible)
    - **Discard mine:** load their version

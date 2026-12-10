@@ -8,6 +8,7 @@ function app(checkDb: () => Promise<void>) {
     pool: {} as AppDeps['pool'],
     uploads: {} as AppDeps['uploads'],
     conflicts: {} as AppDeps['conflicts'],
+    records: {} as AppDeps['records'],
     hub: new SseHub(0),
     checkDb,
   });

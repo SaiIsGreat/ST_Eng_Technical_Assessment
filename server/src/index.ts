@@ -4,6 +4,7 @@ import { migrate } from './db/migrate.js';
 import { createPool } from './db/pool.js';
 import { SseHub } from './events/sseHub.js';
 import { ConflictService } from './services/conflictService.js';
+import { RecordService } from './services/recordService.js';
 import { UploadService } from './services/uploadService.js';
 
 async function main() {
@@ -26,11 +27,13 @@ async function main() {
   if (stale.rowCount) console.log(`Marked ${stale.rowCount} interrupted upload(s) as failed`);
 
   const hub = new SseHub();
+  const conflicts = new ConflictService(pool, hub);
   const app = createApp({
     pool,
     hub,
     uploads: new UploadService(pool, hub),
-    conflicts: new ConflictService(pool, hub),
+    conflicts,
+    records: new RecordService(pool, hub, conflicts),
   });
 
   const server = app.listen(config.port, () => {
