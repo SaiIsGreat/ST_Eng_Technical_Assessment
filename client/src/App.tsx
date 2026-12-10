@@ -43,13 +43,14 @@ export function App() {
       if (e.by !== CLIENT_ID && e.ids) recentlyChanged.add(e.ids);
     },
     'conflict:detected': (e) => {
-      refresh('conflicts', 'records');
+      refresh('conflicts', 'records', 'upload');
       toast.push(`${who(e.by)} uploaded ${e.filename}: ${plural(e.count, 'conflict')} to review`, 'warning');
       setPanelOpen(true);
     },
-    'conflict:updated': () => refresh('conflicts'),
+    // 'upload' too: the upload summary counts down its pending conflicts.
+    'conflict:updated': () => refresh('conflicts', 'upload'),
     'conflict:resolved': (e) => {
-      refresh('conflicts', 'records');
+      refresh('conflicts', 'records', 'upload');
       if (e.by !== CLIENT_ID) {
         const what =
           e.status === 'took_incoming' ? 'took the uploaded values' : e.status === 'kept_current' ? 'kept the stored values' : 'closed it (already matches)';
@@ -57,7 +58,7 @@ export function App() {
       }
     },
     'conflict:bulk-resolved': (e) => {
-      refresh('conflicts', 'records');
+      refresh('conflicts', 'records', 'upload');
       if (e.by !== CLIENT_ID) {
         toast.push(`${e.by} resolved ${e.resolved + e.superseded} conflicts at once (${e.choice === 'incoming' ? 'took uploaded' : 'kept stored'})`);
       }

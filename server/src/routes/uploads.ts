@@ -66,8 +66,12 @@ export function uploadsRouter(pool: Pool, uploads: UploadService): Router {
       `SELECT id, filename, client_id AS "clientId", status, total_rows AS "total",
               inserted, unchanged, conflicted, already_pending AS "alreadyPending",
               invalid, errors, failure_message AS "failureMessage",
-              created_at AS "createdAt"
-       FROM uploads WHERE id = $1`,
+              created_at AS "createdAt",
+              -- Live count: "conflicted" is what the import found, this is
+              -- what is still waiting, so the UI can count down as people resolve.
+              (SELECT count(*)::int FROM conflicts c
+                WHERE c.upload_id = u.id AND c.status = 'pending') AS "pendingConflicts"
+       FROM uploads u WHERE id = $1`,
       [req.params.id],
     );
     if (rows.length === 0) {

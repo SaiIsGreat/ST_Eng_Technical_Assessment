@@ -133,6 +133,20 @@ describe('POST /api/conflicts/:id/resolve', () => {
     expect(h.hub.sent.map((e) => e.event)).toEqual(['conflict:resolved']);
   });
 
+  it("counts down the upload's pendingConflicts while keeping conflicted as found", async () => {
+    const detail = async () => (await request(h.app).get(`/api/uploads/${edits.id}`)).body;
+    expect(await detail()).toMatchObject({ conflicted: 2, pendingConflicts: 2 });
+
+    const [c] = await pending();
+    await resolve(c!.id, { choice: 'current' });
+    expect(await detail()).toMatchObject({ conflicted: 2, pendingConflicts: 1 });
+
+    await request(h.app).post(`/api/uploads/${edits.id}/resolve-all`).send({ choice: 'incoming' });
+    expect(await detail()).toMatchObject({ conflicted: 2, pendingConflicts: 0 });
+    // The base upload never had conflicts.
+    expect((await request(h.app).get(`/api/uploads/${base.id}`)).body.pendingConflicts).toBe(0);
+  });
+
   it('clears the pending flag on the records list', async () => {
     const [c] = await pending();
     await resolve(c!.id, { choice: 'current' });

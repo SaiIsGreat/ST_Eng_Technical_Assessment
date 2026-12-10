@@ -198,6 +198,9 @@ function UploadSummary({
   detail?: UploadDetail;
   onReviewConflicts: () => void;
 }) {
+  // "conflicted" is what the import found; the live count drops as anyone
+  // resolves them. Before the fetched row arrives, nothing has been resolved.
+  const toReview = detail?.status === 'completed' ? detail.pendingConflicts : counts.conflicted;
   const errorsByCode = detail?.errors.countsByCode ?? {};
   const details = detail?.errors.details ?? [];
   return (
@@ -208,7 +211,10 @@ function UploadSummary({
       <ul className="chips">
         <li className="chip chip-ok">{plural(counts.inserted, 'new record')}</li>
         <li className="chip">{counts.unchanged.toLocaleString()} unchanged</li>
-        <li className={`chip${counts.conflicted ? ' chip-warn' : ''}`}>{plural(counts.conflicted, 'conflict')}</li>
+        <li className={`chip${toReview ? ' chip-warn' : counts.conflicted ? ' chip-ok' : ''}`}>
+          {plural(counts.conflicted, 'conflict')}
+          {counts.conflicted > 0 && (toReview > 0 ? ` · ${toReview.toLocaleString()} to review` : ' · all resolved')}
+        </li>
         {counts.alreadyPending > 0 && <li className="chip">{counts.alreadyPending.toLocaleString()} already pending</li>}
         <li className={`chip${counts.invalid ? ' chip-error' : ''}`}>{plural(counts.invalid, 'invalid row')}</li>
       </ul>
@@ -219,9 +225,9 @@ function UploadSummary({
         </p>
       ))}
 
-      {counts.conflicted > 0 && (
+      {toReview > 0 && (
         <button type="button" className="btn btn-primary" onClick={onReviewConflicts}>
-          Review {plural(counts.conflicted, 'conflict')}
+          Review {plural(toReview, 'conflict')}
         </button>
       )}
 

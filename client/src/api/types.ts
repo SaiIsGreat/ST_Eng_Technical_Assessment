@@ -73,6 +73,8 @@ export interface UploadDetail {
   conflicted: number;
   alreadyPending: number;
   invalid: number;
+  /** Conflicts from this upload still waiting for a decision (live). */
+  pendingConflicts: number;
   errors: {
     invalidRows?: number;
     countsByCode?: Record<string, number>;

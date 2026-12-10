@@ -23,6 +23,7 @@ const detail = (overrides: Partial<UploadDetail> = {}): UploadDetail => ({
   conflicted: 2,
   alreadyPending: 0,
   invalid: 0,
+  pendingConflicts: 2,
   errors: {},
   failureMessage: null,
   createdAt: '',
@@ -105,7 +106,26 @@ describe('UploadPanel', () => {
     renderPanel(async () => accepted);
     pick(csv());
     expect(await screen.findByText('7 new records')).toBeInTheDocument();
-    expect(screen.getByText('2 conflicts')).toBeInTheDocument();
+    expect(screen.getByText('2 conflicts · 2 to review')).toBeInTheDocument();
+  });
+
+  it('counts down as conflicts are resolved, then drops the review button', async () => {
+    let pendingConflicts = 2;
+    mockFetch(() => ({ body: detail({ pendingConflicts }) }));
+    const { client } = renderPanel(async () => accepted);
+    pick(csv());
+    expect(await screen.findByRole('button', { name: 'Review 2 conflicts' })).toBeInTheDocument();
+
+    // What App does on conflict:resolved / conflict:bulk-resolved, from any tab.
+    pendingConflicts = 1;
+    await act(() => client.invalidateQueries({ queryKey: ['upload'] }));
+    expect(await screen.findByRole('button', { name: 'Review 1 conflict' })).toBeInTheDocument();
+    expect(screen.getByText('2 conflicts · 1 to review')).toBeInTheDocument();
+
+    pendingConflicts = 0;
+    await act(() => client.invalidateQueries({ queryKey: ['upload'] }));
+    expect(await screen.findByText('2 conflicts · all resolved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Review/ })).not.toBeInTheDocument();
   });
 
   it('explains skipped rows and links to the rejected-rows file', async () => {
