@@ -107,6 +107,7 @@ export function UploadPanel({ activity, onReviewConflicts, upload = uploadCsv }:
       {phase.kind === 'rejected' && <Rejected filename={phase.filename} error={phase.error} />}
       {phase.kind === 'accepted' && (
         <Accepted
+          key={phase.accepted.uploadId}
           filename={phase.filename}
           accepted={phase.accepted}
           activity={activity}
@@ -201,8 +202,6 @@ function UploadSummary({
   // "conflicted" is what the import found; the live count drops as anyone
   // resolves them. Before the fetched row arrives, nothing has been resolved.
   const toReview = detail?.status === 'completed' ? detail.pendingConflicts : counts.conflicted;
-  const errorsByCode = detail?.errors.countsByCode ?? {};
-  const details = detail?.errors.details ?? [];
   return (
     <div className="summary" aria-label="Upload summary">
       <p>
@@ -231,42 +230,72 @@ function UploadSummary({
         </button>
       )}
 
-      {counts.invalid > 0 && (
-        <details className="errors">
-          <summary>
-            Why {counts.invalid === 1 ? 'one row was' : `${counts.invalid.toLocaleString()} rows were`} skipped
-          </summary>
-          <ul className="small">
-            {Object.entries(errorsByCode).map(([code, n]) => (
-              <li key={code}>
-                {n.toLocaleString()} × {code.replace(/_/g, ' ')}
-              </li>
-            ))}
-          </ul>
-          <table className="error-table small">
-            <thead>
-              <tr>
-                <th>Line</th>
-                <th>Problem</th>
-              </tr>
-            </thead>
-            <tbody>
-              {details.slice(0, 10).map((e, i) => (
-                <tr key={`${e.line}-${i}`}>
-                  <td>{e.line}</td>
-                  <td>{e.message}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {details.length > 10 && <p className="small muted">Showing 10 of {details.length.toLocaleString()}.</p>}
-          <a className="btn" href={api.errorsCsvUrl(uploadId)} download>
-            Download rejected rows (.csv)
-          </a>
-          <p className="small muted">Fix the rows in that file and upload it: only those rows will change.</p>
-        </details>
-      )}
+      {counts.invalid > 0 && <RejectedRows uploadId={uploadId} invalid={counts.invalid} detail={detail} />}
     </div>
+  );
+}
+
+/**
+ * Rows skipped by validation, below a divider so they read apart from what
+ * was imported. The rest of the file is already in, so dismissing only hides
+ * this notice; the "invalid rows" chip above stays as the record.
+ */
+function RejectedRows({ uploadId, invalid, detail }: { uploadId: string; invalid: number; detail?: UploadDetail }) {
+  const [dismissed, setDismissed] = useState(false);
+  const errorsByCode = detail?.errors.countsByCode ?? {};
+  const details = detail?.errors.details ?? [];
+
+  if (dismissed) {
+    return (
+      <p className="rejected small muted">
+        {plural(invalid, 'skipped row')} hidden.{' '}
+        <button type="button" className="link-btn" onClick={() => setDismissed(false)}>
+          Show
+        </button>
+      </p>
+    );
+  }
+  return (
+    <section className="rejected" aria-label="Rejected rows">
+      <div className="rejected-head">
+        <strong>Why {invalid === 1 ? 'one row was' : `${invalid.toLocaleString()} rows were`} skipped</strong>
+        <button type="button" className="btn btn-small" onClick={() => setDismissed(true)}>
+          Dismiss
+        </button>
+      </div>
+      <p className="small muted">Everything else in the file was imported. These rows were not saved.</p>
+      <details className="errors">
+        <summary>Details</summary>
+        <ul className="small">
+          {Object.entries(errorsByCode).map(([code, n]) => (
+            <li key={code}>
+              {n.toLocaleString()} × {code.replace(/_/g, ' ')}
+            </li>
+          ))}
+        </ul>
+        <table className="error-table small">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Problem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {details.slice(0, 10).map((e, i) => (
+              <tr key={`${e.line}-${i}`}>
+                <td>{e.line}</td>
+                <td>{e.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {details.length > 10 && <p className="small muted">Showing 10 of {details.length.toLocaleString()}.</p>}
+        <a className="btn" href={api.errorsCsvUrl(uploadId)} download>
+          Download rejected rows (.csv)
+        </a>
+        <p className="small muted">Fix the rows in that file and upload it: only those rows will change.</p>
+      </details>
+    </section>
   );
 }
 

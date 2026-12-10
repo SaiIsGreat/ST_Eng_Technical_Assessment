@@ -152,6 +152,25 @@ describe('UploadPanel', () => {
     );
   });
 
+  it('lets the user dismiss the rejected rows notice, and bring it back', async () => {
+    mockFetch(() => ({
+      body: detail({ invalid: 2, errors: { countsByCode: { invalid_email: 2 }, details: [] } }),
+    }));
+    renderPanel(async () => ({ ...accepted, invalid: 2, warnings: [] }));
+    pick(csv());
+    const section = await screen.findByRole('region', { name: 'Rejected rows' });
+    expect(section).toHaveTextContent('Why 2 rows were skipped');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Rejected rows' })).not.toBeInTheDocument();
+    expect(screen.getByText(/2 skipped rows hidden/)).toBeInTheDocument();
+    // The summary still records what happened.
+    expect(screen.getByText('2 invalid rows')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByRole('region', { name: 'Rejected rows' })).toBeInTheDocument();
+  });
+
   it('shows server warnings', async () => {
     mockFetch(() => ({ body: detail() }));
     renderPanel(async () => ({ ...accepted, warnings: ['Ignoring extra column(s): notes'] }));

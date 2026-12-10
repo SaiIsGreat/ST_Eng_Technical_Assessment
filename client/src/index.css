@@ -390,8 +390,24 @@ button:focus-visible {
   background: var(--error-bg);
   color: var(--error);
 }
+/* Rejected rows sit below a divider, apart from what was imported. */
+.rejected {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.rejected > p {
+  margin: 0.25rem 0 0;
+}
+.rejected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--error);
+}
 .errors {
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
 }
 .errors summary {
   cursor: pointer;
