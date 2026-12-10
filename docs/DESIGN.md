@@ -104,6 +104,8 @@ Browser                       Server                                    DB
   │◀═ SSE upload:completed ══ summary {inserted, unchanged, conflicted, invalid, errors}
 ```
 
+**Request flow:** the whole file is parsed and validated while the request is open. A file-level problem gets an immediate `400`/`413`/`415` and nothing is stored. A usable file gets `202 {uploadId, total, invalid, warnings}` straight away, and rows are written in the background with progress over SSE. If the server restarts mid-import, the upload is marked `failed` on startup ("finished batches were kept"), so it never sits in `processing` forever.
+
 **Progress has two phases:**
 1. **Transfer:** axios `onUploadProgress` (bytes sent).
 2. **Processing:** SSE `upload:progress {processed, total}` after each batch.
@@ -261,12 +263,14 @@ Blank lines, and rows where every cell is blank (spreadsheet exports often end w
 
 | Event | Payload | Client reaction |
 |---|---|---|
-| `upload:progress` | `{uploadId, processed, total}` | progress bar (uploader's tab) |
+| `upload:started` | `{uploadId, filename, clientId, total, invalid}` | other tabs can show "Tab A is uploading…" |
+| `upload:progress` | `{uploadId, clientId, processed, total}` | progress bar (uploader's tab) |
+| `upload:failed` | `{uploadId, clientId, message}` | error toast |
 | `upload:completed` | summary | toast + summary dialog |
-| `conflict:detected` | `{uploadId, uploader, conflicts[]}` | open ConflictPanel in every tab |
+| `conflict:detected` | `{uploadId, filename, by, count}` | open ConflictPanel in every tab; it fetches `GET /api/conflicts` (events carry counts, not row lists, so a 100k-row upload can't produce a giant event) |
 | `conflict:updated` | conflict with fresh diff | replace card |
 | `conflict:resolved` | `{id, status, resolvedBy}` | remove card ("resolved by …") |
-| `records:changed` | `{ids, by, source: "upload" \| "edit" \| "resolve"}` | invalidate the records query → refetch the current page; if a changed id is being edited in this tab, show the "changed by the other session" warning |
+| `records:changed` | `{by, source: "upload" \| "edit" \| "resolve", uploadId?, ids?}` (`ids` for edits/resolves only) | invalidate the records query → refetch the current page; if a changed id is being edited in this tab, show the "changed by the other session" warning |
 
 SSE details: each event gets an `id:`; send a `:ping` comment every 20 s; set `X-Accel-Buffering: no`; exclude the route from compression; one stream per tab. `client_id` is a UUID kept in `sessionStorage`, so two tabs count as two collaborators. There is no login: authentication is out of scope and the README says so.
 

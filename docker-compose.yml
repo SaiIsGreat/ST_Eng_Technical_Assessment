@@ -5,6 +5,9 @@ services:
       POSTGRES_USER: csvapp
       POSTGRES_PASSWORD: csvapp
       POSTGRES_DB: csvapp
+    ports:
+      # Local-only, for integration tests and debugging (psql -h localhost -p 5433).
+      - "127.0.0.1:5433:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
