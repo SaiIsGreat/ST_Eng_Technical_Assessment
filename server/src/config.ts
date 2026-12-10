@@ -11,6 +11,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port,
     databaseUrl:
-      env.DATABASE_URL ?? 'postgres://csvapp:csvapp@localhost:5432/csvapp',
+      // Matches the compose db's local port, so `npm run dev` works next to
+      // `docker compose up -d db`. Compose sets DATABASE_URL for the container.
+      env.DATABASE_URL ?? 'postgres://csvapp:csvapp@localhost:5433/csvapp',
   };
 }

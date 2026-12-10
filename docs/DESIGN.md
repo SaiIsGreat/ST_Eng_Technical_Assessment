@@ -322,13 +322,16 @@ SSE details: each event gets an `id:`; send a `:ping` comment every 20 s; set `X
 - `client`: multi-stage build → nginx serving the static app and proxying `/api` to `server` (`proxy_buffering off` for `/api/events`)
 - One public port: `http://localhost:8080`
 
-## 12. Schedule (3 days)
+## 12. Build order
 
-| Day | Deliverables |
-|---|---|
-| 1 | Scaffold both apps + compose + migrations; parser, validator, upload (no conflicts yet), list, search; unit tests for parser/validator |
-| 2 | Differ, classification, conflicts table, SSE hub, ConflictPanel/DiffCard, resolve flow + concurrency rules, inline edit (PATCH + EditableRow); integration tests |
-| 3 | Edge-case polish, client tests, README, sample conflict CSVs for the demo, two-tab rehearsal |
+1. Scaffold: server, client, compose, migrations
+2. CSV parser and validator (pure, unit-tested)
+3. Upload route: conflict staging, SSE progress, concurrency tests
+4. Records list and search
+5. Conflicts API: resolve, bulk resolve, race tests
+6. Inline edit
+7. Frontend
+8. README and demo samples
 
 ## 13. Open questions
 

@@ -5,7 +5,7 @@ describe('loadConfig', () => {
   it('uses defaults when env is empty', () => {
     expect(loadConfig({})).toEqual({
       port: 3000,
-      databaseUrl: 'postgres://csvapp:csvapp@localhost:5432/csvapp',
+      databaseUrl: 'postgres://csvapp:csvapp@localhost:5433/csvapp',
     });
   });
 
