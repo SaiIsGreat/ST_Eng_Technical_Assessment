@@ -140,23 +140,18 @@ SELECT * FROM records WHERE id = ANY($ids) ORDER BY id FOR UPDATE;
 ### Rules
 1. **The unique identifier is `id`.** `postId` repeats (100 distinct values across 500 rows), so it can't be the key.
 2. **Conflicts are shared.** Every connected tab sees every pending conflict. This is a collaboration app, so the uploader isn't the only one who cares.
-3. **Anyone can resolve, and the first resolution wins.** Resolving runs:
-   ```sql
-   UPDATE conflicts SET status=$choice, resolved_by=$client, resolved_at=now()
-   WHERE id=$1 AND status='pending' RETURNING *;
-   ```
-   If 0 rows come back, someone already resolved it: respond `409` with the winning resolution, and the UI shows "Resolved by the other session".
-4. **"Take incoming" uses optimistic concurrency:**
-   ```sql
-   UPDATE records SET ..., version = version + 1
-   WHERE id=$1 AND version=$base_version;
-   ```
-   If 0 rows come back, the record changed after the diff was shown (e.g. another conflict on it was resolved first). The server **recomputes the diff** against the current record and pushes `conflict:updated`, so the user decides again against real data and never silently overwrites someone else's choice.
-5. **Resolving one conflict re-checks the others on the same record.** After a record changes, every other pending conflict for that `id` is re-diffed:
-   - incoming now equals current → mark it `superseded` (auto-closed, shown as such)
-   - still differs → update `base_version` and push `conflict:updated` with the fresh diff
-6. **"Keep current" doesn't change the record** and doesn't bump its version.
-7. **Bulk actions:** "Keep all current" / "Take all incoming" for one upload, applied with the same per-conflict rules in a single transaction.
+3. **Anyone can resolve, and the first resolution wins.** Each resolve is one transaction that locks the record row, then its pending conflict rows (`FOR UPDATE`), and only then checks the conflict's status. A double click, or two tabs clicking together, can't both get through: the second waits for the lock, sees the conflict already resolved, and gets `409 already_resolved` naming who resolved it, with their outcome.
+4. **"Take incoming" needs the version the user was shown.** The request is `{choice: "incoming", expectedVersion}`, where `expectedVersion` is the `currentVersion` from the diff on screen. Under the lock:
+   - record already equals the incoming values → close as `superseded` (`200`)
+   - record version ≠ `expectedVersion` → `409 stale` with the fresh diff; **nothing is written**. The user decides again against the real current values.
+   - otherwise → write the incoming values, `version + 1`, mark `took_incoming`
+
+   **Why the client's version, not a stored one?** An earlier draft compared against a `base_version` stored on the conflict and re-based it when the record changed. That fails a race: if two conflicts on the same record are taken at once, the first resolve re-bases the second, so the second click looks up to date and overwrites a change its user never saw. Comparing against what the user actually saw closes that hole. Tests cover the race.
+5. **A record change re-checks its other pending conflicts.** Inside the same transaction:
+   - incoming now equals the record → mark `superseded` (auto-closed, shown as such)
+   - still differs → stays pending, and every tab gets `conflict:updated` with the fresh diff (nothing to write: the diff is computed live from the record)
+6. **"Keep current" never changes the record**, so it goes through even if the record changed meanwhile: the decision "don't apply this upload's value" still holds.
+7. **Bulk actions** (`POST /api/uploads/:id/resolve-all {choice}`): every pending conflict from that upload goes through the same rules, each in its own transaction. "Take all incoming" uses the version from when the upload *detected* each conflict (`base_version`), so it never overwrites a record changed after that: those come back counted as `stale` and stay pending for individual review. One `conflict:bulk-resolved` summary event replaces hundreds of per-conflict events, and tabs refetch.
 8. **Inline edits follow the same version rule.** See §5a. An inline edit is just another change to a record, so it bumps `version` and triggers rule 5 for any pending upload conflicts on that `id`.
 
 ### 5a. Inline editing
@@ -192,8 +187,8 @@ SELECT * FROM records WHERE id = ANY($ids) ORDER BY id FOR UPDATE;
 stateDiagram-v2
   [*] --> pending: upload differs from current
   pending --> kept_current: user keeps current
-  pending --> took_incoming: user takes incoming (version matches)
-  pending --> pending: version stale → re-diff, conflict:updated
+  pending --> took_incoming: user takes incoming (version matches what they saw)
+  pending --> pending: version stale → 409 with fresh diff, nothing written
   pending --> superseded: record now equals incoming
 ```
 
@@ -254,7 +249,7 @@ Blank lines, and rows where every cell is blank (spreadsheet exports often end w
 | GET | `/api/records?page=1&pageSize=20&q=` | paginated list/search → `{items, total, page, pageSize}` (each item includes `version`) |
 | PATCH | `/api/records/:id` | inline edit `{postId, name, email, body, version}` → 200 / 400 / 404 / 409 `{current}` |
 | GET | `/api/conflicts?status=pending` | pending conflicts with `{current, incoming, changedFields}` |
-| POST | `/api/conflicts/:id/resolve` | `{choice: "current" \| "incoming"}` → 200 / 409 |
+| POST | `/api/conflicts/:id/resolve` | `{choice: "current" \| "incoming", expectedVersion}` → 200 / 409 `already_resolved` / 409 `stale` |
 | POST | `/api/uploads/:id/resolve-all` | bulk resolve |
 | GET | `/api/events` | SSE stream |
 | GET | `/api/health` | for the compose healthcheck |
@@ -269,7 +264,8 @@ Blank lines, and rows where every cell is blank (spreadsheet exports often end w
 | `upload:completed` | summary | toast + summary dialog |
 | `conflict:detected` | `{uploadId, filename, by, count}` | open ConflictPanel in every tab; it fetches `GET /api/conflicts` (events carry counts, not row lists, so a 100k-row upload can't produce a giant event) |
 | `conflict:updated` | conflict with fresh diff | replace card |
-| `conflict:resolved` | `{id, status, resolvedBy}` | remove card ("resolved by …") |
+| `conflict:resolved` | `{id, recordId, uploadId, status, by}` | remove card ("resolved by …") |
+| `conflict:bulk-resolved` | `{uploadId, choice, by, resolved, superseded, stale, alreadyResolved}` | refetch conflicts |
 | `records:changed` | `{by, source: "upload" \| "edit" \| "resolve", uploadId?, ids?}` (`ids` for edits/resolves only) | invalidate the records query → refetch the current page; if a changed id is being edited in this tab, show the "changed by the other session" warning |
 
 SSE details: each event gets an `id:`; send a `:ping` comment every 20 s; set `X-Accel-Buffering: no`; exclude the route from compression; one stream per tab. `client_id` is a UUID kept in `sessionStorage`, so two tabs count as two collaborators. There is no login: authentication is out of scope and the README says so.

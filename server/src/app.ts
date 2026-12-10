@@ -1,15 +1,18 @@
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import type { Pool } from './db/pool.js';
 import type { SseHub } from './events/sseHub.js';
+import { conflictsRouter, resolveAllRouter } from './routes/conflicts.js';
 import { eventsRouter } from './routes/events.js';
 import { recordsRouter } from './routes/records.js';
 import { uploadsRouter } from './routes/uploads.js';
+import type { ConflictService } from './services/conflictService.js';
 import type { UploadService } from './services/uploadService.js';
 
 export interface AppDeps {
   pool: Pool;
   hub: SseHub;
   uploads: UploadService;
+  conflicts: ConflictService;
   /** Resolves if the database is reachable. Defaults to SELECT 1. */
   checkDb?: () => Promise<void>;
 }
@@ -36,6 +39,8 @@ export function createApp(deps: AppDeps): Express {
 
   app.use('/api/events', eventsRouter(deps.hub));
   app.use('/api/uploads', uploadsRouter(deps.pool, deps.uploads));
+  app.use('/api/uploads', resolveAllRouter(deps.conflicts));
+  app.use('/api/conflicts', conflictsRouter(deps.conflicts));
   app.use('/api/records', recordsRouter(deps.pool));
 
   app.use('/api', (_req, res) => {
@@ -43,6 +48,11 @@ export function createApp(deps: AppDeps): Express {
   });
 
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+    // express.json() rejects malformed bodies; that's the client's mistake.
+    if ((err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'bad_json', message: 'Request body is not valid JSON' });
+      return;
+    }
     console.error(err);
     if (res.headersSent) {
       res.end();

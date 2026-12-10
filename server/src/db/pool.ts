@@ -2,6 +2,15 @@ import pg from 'pg';
 
 export type Pool = pg.Pool;
 
+// node-postgres returns BIGINT (e.g. BIGSERIAL ids, count(*)) as strings,
+// because JS numbers can't hold every 64-bit value. Ours stay far below
+// 2^53, and comparing "5" with 5 is a silent bug, so parse them as numbers.
+pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new Error(`BIGINT ${value} exceeds safe integer range`);
+  return n;
+});
+
 export function createPool(
   connectionString: string,
   log: (msg: string) => void = console.error,

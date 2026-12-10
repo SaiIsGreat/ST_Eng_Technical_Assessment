@@ -7,6 +7,7 @@ function app(checkDb: () => Promise<void>) {
   return createApp({
     pool: {} as AppDeps['pool'],
     uploads: {} as AppDeps['uploads'],
+    conflicts: {} as AppDeps['conflicts'],
     hub: new SseHub(0),
     checkDb,
   });

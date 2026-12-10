@@ -21,3 +21,12 @@ describe('createPool', () => {
     );
   });
 });
+
+describe('BIGINT parsing', () => {
+  it('returns BIGINT values as numbers', async () => {
+    const pg = (await import('pg')).default;
+    const parse = pg.types.getTypeParser(pg.types.builtins.INT8);
+    expect(parse('42')).toBe(42);
+    expect(() => parse('9007199254740993')).toThrow(/safe integer/);
+  });
+});
