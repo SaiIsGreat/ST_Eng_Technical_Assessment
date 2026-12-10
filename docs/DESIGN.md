@@ -215,6 +215,10 @@ stateDiagram-v2
 - UTF-8; BOM stripped (`data.csv` starts with one)
 - Header contains `postId,id,name,email,body` (trimmed, any order). Missing column → reject. Extra columns → ignore, with a warning
 - At least one data row
+- Quoting follows RFC 4180. Malformed quoting (`"x"y`, an unclosed quote, a stray quote inside an unquoted field) rejects the file, with the line number. After a bad quote the parser can't tell where the next record starts, so every later row is suspect, the same reason as a broken header.
+- The whole file is parsed and validated **before anything is written**, so a file-level error imports nothing. The 10 MB limit keeps this in memory.
+
+Blank lines, and rows where every cell is blank (spreadsheet exports often end with `,,,,` rows), are skipped silently. Line numbers in errors are file lines (header = line 1), counted from where a record *starts*, even when earlier fields contained line breaks.
 
 **Row level:** skip the bad row, keep going, and report `{row, field, message}`.
 - Column count matches the header
